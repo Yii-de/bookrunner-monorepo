@@ -31,7 +31,14 @@ export default function DashboardPage() {
   const [isRecSysModalOpen, setIsRecSysModalOpen] = useState(false);
   const [trainType, setTrainType] = useState('all');
   const [evaluating, setEvaluating] = useState(false);
-  const [evaluationResult, setEvaluationResult] = useState(null);
+  const [evaluationResult, setEvaluationResult] = useState(() => {
+    try {
+      const cached = localStorage.getItem('bookrunner_recsys_last_eval');
+      return cached ? JSON.parse(cached) : null;
+    } catch {
+      return null;
+    }
+  });
   const [trainResult, setTrainResult] = useState(null);
 
   const fetchDashboardData = useCallback(async () => {
@@ -76,7 +83,9 @@ export default function DashboardPage() {
       const res = await adminApi.trainRecommendations(trainType);
       setTrainResult(res);
       toast.success(`Đã huấn luyện mô hình (${trainType}) thành công!`);
-      handleEvaluate();
+      if (trainType === 'all' || trainType === 'hybrid') {
+        handleEvaluate();
+      }
     } catch (err) {
       toast.error(
         err.response?.data?.message ||
@@ -92,6 +101,11 @@ export default function DashboardPage() {
     try {
       const res = await adminApi.evaluateRecommendations(10);
       setEvaluationResult(res);
+      try {
+        localStorage.setItem('bookrunner_recsys_last_eval', JSON.stringify(res));
+      } catch {
+        // Ignore storage quota errors
+      }
     } catch (err) {
       console.error('Không thể đánh giá mô hình:', err);
     } finally {
@@ -327,7 +341,7 @@ export default function DashboardPage() {
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
               {[
-                { id: 'all', label: 'Toàn bộ Pipeline (Khuyên dùng)', desc: 'Chạy CBF, Co-Purchase rồi ALS' },
+                { id: 'all', label: 'Toàn bộ Pipeline (Khuyên dùng)', desc: 'Chạy CBF, Co-Purchase rồi Hybrid' },
                 { id: 'content-based', label: 'Sách tương tự (CBF)', desc: 'TF-IDF & Cosine Similarity' },
                 { id: 'co-purchase', label: 'Thường mua cùng (FBT)', desc: 'Khai phá giỏ hàng order_items' },
                 { id: 'collaborative', label: 'Cá nhân hóa (ALS)', desc: 'Implicit Feedback & Time-Decay' },
@@ -374,10 +388,10 @@ export default function DashboardPage() {
 
           {/* Section 2: Đo lường chất lượng mô hình (§11 Evaluation Metrics) */}
           <div style={{ padding: '1.25rem', background: 'var(--bg-secondary, #f8fafc)', borderRadius: '8px', border: '1px solid var(--border-color, #e2e8f0)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
               <h4 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <BarChart3 size={16} color="var(--primary, #6C3DD3)" />
-                Chỉ số Đo lường Hiệu năng Mô hình (§11 Spec)
+                Chỉ số Đo lường Mô hình Hybrid (FOR_YOU)
               </h4>
               <button
                 className="btn btn-outline btn-sm"
@@ -389,10 +403,14 @@ export default function DashboardPage() {
                 {evaluating ? 'Đang đo...' : 'Đo lường lại'}
               </button>
             </div>
+            <p style={{ margin: '0 0 0.75rem 0', fontSize: '0.78rem', color: 'var(--text-muted, #64748b)' }}>
+              Luôn đánh giá mô hình <strong>Hybrid (FOR_YOU)</strong> theo Strict Hold-out 80/20 trong RAM (không rò rỉ dữ liệu, không ghi đè DB).
+              {evaluationResult?.evaluated_at ? ` Lần đo gần nhất: ${formatDateTime(evaluationResult.evaluated_at)}.` : ''}
+            </p>
 
             {evaluationResult?.metrics ? (
               <div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
                   <div style={{ padding: '0.75rem', background: '#fff', borderRadius: '6px', textAlign: 'center', border: '1px solid #e2e8f0' }}>
                     <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Precision@10</div>
                     <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#10B981', marginTop: '4px' }}>
@@ -406,10 +424,21 @@ export default function DashboardPage() {
                     </div>
                   </div>
                   <div style={{ padding: '0.75rem', background: '#fff', borderRadius: '6px', textAlign: 'center', border: '1px solid #e2e8f0' }}>
+                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>HitRate@10</div>
+                    <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#0EA5E9', marginTop: '4px' }}>
+                      {((evaluationResult.metrics['hit_rate_at_10'] || 0) * 100).toFixed(1)}%
+                    </div>
+                  </div>
+                  <div style={{ padding: '0.75rem', background: '#fff', borderRadius: '6px', textAlign: 'center', border: '1px solid #e2e8f0' }}>
                     <div style={{ fontSize: '0.75rem', color: '#64748b' }}>NDCG@10</div>
                     <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#8B5CF6', marginTop: '4px' }}>
                       {(evaluationResult.metrics['ndcg_at_10'] || 0).toFixed(3)}
                     </div>
+                    {evaluationResult.metrics['weighted_ndcg_at_10'] !== undefined && (
+                      <div style={{ fontSize: '0.68rem', color: '#94a3b8', marginTop: '2px' }}>
+                        Weighted: {(evaluationResult.metrics['weighted_ndcg_at_10'] || 0).toFixed(3)}
+                      </div>
+                    )}
                   </div>
                   <div style={{ padding: '0.75rem', background: '#fff', borderRadius: '6px', textAlign: 'center', border: '1px solid #e2e8f0' }}>
                     <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Catalog Coverage</div>
@@ -418,6 +447,39 @@ export default function DashboardPage() {
                     </div>
                   </div>
                 </div>
+
+                {evaluationResult.comparison?.trending_baseline && (
+                  <div style={{ marginBottom: '0.75rem', overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', background: '#fff', border: '1px solid #e2e8f0', borderRadius: '6px' }}>
+                      <thead>
+                        <tr style={{ background: '#f1f5f9', color: '#475569' }}>
+                          <th style={{ textAlign: 'left', padding: '0.45rem 0.6rem' }}>Mô hình (cùng tập 80/20)</th>
+                          <th style={{ textAlign: 'right', padding: '0.45rem 0.6rem' }}>P@10</th>
+                          <th style={{ textAlign: 'right', padding: '0.45rem 0.6rem' }}>R@10</th>
+                          <th style={{ textAlign: 'right', padding: '0.45rem 0.6rem' }}>HitRate@10</th>
+                          <th style={{ textAlign: 'right', padding: '0.45rem 0.6rem' }}>NDCG@10</th>
+                          <th style={{ textAlign: 'right', padding: '0.45rem 0.6rem' }}>Coverage</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {[
+                          { label: 'Hybrid (ALS + CBF)', m: evaluationResult.comparison.hybrid || evaluationResult.metrics },
+                          { label: 'Trending (Baseline)', m: evaluationResult.comparison.trending_baseline },
+                        ].map((row) => (
+                          <tr key={row.label} style={{ borderTop: '1px solid #e2e8f0' }}>
+                            <td style={{ padding: '0.45rem 0.6rem', fontWeight: row.label.startsWith('Hybrid') ? 600 : 400 }}>{row.label}</td>
+                            <td style={{ textAlign: 'right', padding: '0.45rem 0.6rem' }}>{((row.m['precision_at_10'] || 0) * 100).toFixed(1)}%</td>
+                            <td style={{ textAlign: 'right', padding: '0.45rem 0.6rem' }}>{((row.m['recall_at_10'] || 0) * 100).toFixed(1)}%</td>
+                            <td style={{ textAlign: 'right', padding: '0.45rem 0.6rem' }}>{((row.m['hit_rate_at_10'] || 0) * 100).toFixed(1)}%</td>
+                            <td style={{ textAlign: 'right', padding: '0.45rem 0.6rem' }}>{(row.m['ndcg_at_10'] || 0).toFixed(3)}</td>
+                            <td style={{ textAlign: 'right', padding: '0.45rem 0.6rem' }}>{row.m['catalog_coverage_pct'] || 0}%</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
                 {evaluationResult.summary && (
                   <p style={{ margin: 0, fontSize: '0.85rem', color: '#475569', fontStyle: 'italic', background: '#f1f5f9', padding: '0.5rem 0.75rem', borderRadius: '4px' }}>
                     💡 {evaluationResult.summary}

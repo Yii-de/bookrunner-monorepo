@@ -325,15 +325,21 @@ def get_trending(
 @router.get(
     "/evaluate",
     summary="Đo lường & đánh giá chất lượng mô hình RecSys",
-    description="Tính toán các chỉ số Precision@K, Recall@K, NDCG@K và Catalog Coverage (Mục 11 RecSys Spec).",
+    description=(
+        "Tính toán các chỉ số Precision@K, Recall@K, NDCG@K và Catalog Coverage. "
+        "Mặc định strict=true: tách 80/20 theo thời gian, re-train Hybrid trong RAM "
+        "chỉ trên tập train (không ghi đè DB) để loại bỏ data leakage."
+    ),
 )
 def evaluate_model(
     top_k: int = Query(10, ge=1, le=50, description="K chỉ số đánh giá (mặc định 10)"),
+    strict: bool = Query(True, description="True: train-only trong RAM (không leakage); False: chấm bảng user_recommendations đã lưu"),
+    train_ratio: float = Query(0.8, gt=0.0, lt=1.0, description="Tỷ lệ tập train cho temporal hold-out (mặc định 0.8)"),
     db: Session = Depends(get_db),
 ):
     try:
         from app.algorithms.evaluation import evaluate_recommendations
-        return evaluate_recommendations(db, top_k=top_k)
+        return evaluate_recommendations(db, top_k=top_k, train_ratio=train_ratio, strict=strict)
     except Exception as e:
         logger.error(f"❌ [evaluate] Lỗi: {e}", exc_info=True)
         raise HTTPException(

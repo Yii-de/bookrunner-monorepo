@@ -150,7 +150,7 @@ $$\text{CosineSimilarity}(v_i, v_j) = \frac{v_i \cdot v_j}{\|v_i\|_2 \times \|v_
 |:---|:---:|:---|
 | `ngram_range` | `(1, 2)` | Tiếng Việt có từ ghép có nghĩa độc lập (ví dụ: *học máy*, *trí tuệ nhân tạo* khác hoàn toàn *học*, *máy*, *trí tuệ* đứng riêng). Bắt N-gram 1 và 2 giúp giữ nguyên nghĩa của các cụm từ này. |
 | `max_features` | `5000` | Đủ bao phủ toàn bộ vốn từ vựng học thuật, văn học và thể loại của hơn 10.000 đầu sách mà vẫn giữ kích thước ma trận trong RAM ở mức vài chục MB, tối ưu tốc độ tính toán. |
-| `stop_words` | `47 từ dừng tiếng Việt` | Loại bỏ các hư từ phổ biến (`là`, `của`, `và`, `các`, `những`, `cuốn`, `sách`...) để tránh chúng chiếm trọng số cao vô ích. |
+| `stop_words` | `45 từ dừng tiếng Việt` | Loại bỏ các hư từ phổ biến (`là`, `của`, `và`, `các`, `những`, `cuốn`, `sách`...) để tránh chúng chiếm trọng số cao vô ích. |
 | `CBF_TOP_K` | `10` | 10 cuốn sách là số lượng hiển thị tối ưu cho một thanh Slider/Carousel trên giao diện người dùng. |
 
 ---
@@ -386,13 +386,18 @@ Khi hệ thống gặp các trường hợp ngoại biên (Edge cases) mà mô h
 
 ## 8. ĐO LƯỜNG & ĐÁNH GIÁ CHẤT LƯỢNG MÔ HÌNH (OFFLINE EVALUATION METRICS)
 * **Tập tin nguồn:** `app/algorithms/evaluation.py`
-* **API Endpoint:** `GET /api/recsys/evaluate?top_k=10`
-* **Mục đích:** Cung cấp chỉ số khoa học để kiểm tra độ chính xác và chất lượng của mô hình định kỳ trước và sau khi huấn luyện lại.
+* **API Endpoint:** `GET /api/recsys/evaluate?top_k=10&strict=true&train_ratio=0.8`
+* **Mục đích:** Cung cấp chỉ số khoa học để kiểm tra độ chính xác và chất lượng của mô hình **Hybrid (`FOR_YOU`)** định kỳ trước và sau khi huấn luyện lại.
+* **Hai chế độ đánh giá:**
+  * `strict=true` (**mặc định**, không data leakage): tách 80/20 theo thời gian trước, re-train mô hình Hybrid hoàn toàn trong RAM **chỉ trên tập train** (`compute_hybrid_recommendations_in_memory`), rồi mới chấm trên tập test. Không ghi đè bảng `user_recommendations`.
+  * `strict=false` (legacy sanity check): đọc trực tiếp bảng `user_recommendations` đã lưu để kiểm tra nhanh; có rủi ro data leakage vì mô hình đã thấy tập test khi train.
 
 ### 8.1. Phân tách tập dữ liệu kiểm thử (Temporal Hold-out Split)
-Với mỗi người dùng có $\ge 3$ tương tác:
-* **Train Set:** $75\%$ tương tác đầu tiên theo trục thời gian.
-* **Test Set (Ground Truth):** $25\%$ tương tác gần đây nhất. Những cuốn sách trong tập này là đối tượng người dùng thực sự muốn tương tác trong tương lai.
+Với mỗi người dùng có $\ge 3$ tương tác (sắp tăng dần theo `created_at`):
+* **Train Set:** $80\%$ tương tác đầu tiên theo trục thời gian (`train_ratio = 0.8`). User có $< 3$ tương tác vẫn được giữ trong tập train để bảo toàn tín hiệu cộng tác nhưng không đưa vào tính điểm.
+* **Test Set (Ground Truth):** $20\%$ tương tác gần đây nhất. Code hiện tại lấy **mọi** `book_id` duy nhất xuất hiện trong 20% cuối (chưa lọc riêng `BUY`/`ADD_TO_CART`/`RATING >= 4`).
+
+*(Lưu ý: module hiện tại đánh giá riêng mô hình **Hybrid `FOR_YOU`**, chưa chấm riêng hai bảng `CONTENT_BASED` và `ALSO_BOUGHT`.)*
 
 ---
 
@@ -411,7 +416,7 @@ $$\text{Recall@K} = \frac{|\text{Top-K Gợi ý} \cap \text{Sách Test}|}{|\text
 
 $$\text{DCG@K} = \sum_{i=1}^K \frac{\text{rel}_i}{\log_2(i + 1)}$$
 
-$$\text{IDCG@K} = \sum_{i=1}^{|\text{Hits}|} \frac{1}{\log_2(i + 1)}$$
+$$\text{IDCG@K} = \sum_{i=1}^{\min(|\text{Sách Test}|, K)} \frac{1}{\log_2(i + 1)}$$
 
 $$\text{NDCG@K} = \frac{\text{DCG@K}}{\text{IDCG@K}} \in [0.0, 1.0]$$
 

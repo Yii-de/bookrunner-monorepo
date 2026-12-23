@@ -674,7 +674,7 @@ sequenceDiagram
 | `POST` | `/api/recsys/train/collaborative` | Huấn luyện Implicit ALS với Time-Decay |
 | `POST` | `/api/recsys/train/hybrid` | Huấn luyện Weighted Hybrid Recommender với Dynamic Alpha |
 | `POST` | `/api/recsys/train/all` | Chạy tuần tự toàn bộ 4 pipeline (*CBF $\rightarrow$ FBT $\rightarrow$ ALS $\rightarrow$ Hybrid*) |
-| `GET` | `/api/recsys/evaluate` | Đo lường các chỉ số chất lượng mô hình (Precision, Recall, NDCG) |
+| `GET` | `/api/recsys/evaluate` | Đo lường chất lượng mô hình `FOR_YOU` (Precision@K, Recall@K, NDCG@K, Coverage). Mặc định `strict=true` (re-train Hybrid trong RAM trên 80% train để tránh data leakage) |
 
 ---
 
@@ -688,14 +688,14 @@ sequenceDiagram
 - **100 bản ghi gợi ý cá nhân hóa `HYBRID`**: Được tính toán và lưu trong `user_recommendations` cho các khách hàng thật.
 
 ### 7.2. Kết quả Đo lường Đánh giá Mô hình (Evaluation Metrics)
-Được đo lường qua module [`evaluation.py`](file:///C:/Users/testu/OneDrive/Máy tính/New folder (2)/TT_Goi_y/app/algorithms/evaluation.py) tại ngưỡng $K = 10$:
+Được đo lường qua module [`evaluation.py`](file:///C:/Users/testu/OneDrive/Máy tính/bookrunner-monorepo/recsys/app/algorithms/evaluation.py) tại ngưỡng $K = 10$ (chế độ `strict=true`: tách 80/20 theo thời gian, re-train Hybrid trong RAM chỉ trên 80% train để loại bỏ data leakage, không ghi đè DB; `evaluated_users = 5`):
 
-| Chỉ số Đo lường | Ký hiệu | Ý nghĩa Kỹ thuật | Kết quả Thực nghiệm |
+| Chỉ số Đo lường | Ký hiệu | Ý nghĩa Kỹ thuật | Kết quả Thực nghiệm (`strict=true`) |
 | :--- | :---: | :--- | :---: |
-| **Precision@K** | $P@10$ | Tỷ lệ sách được gợi ý mà người dùng thực sự quan tâm/mua | **~ 0.280 - 0.350** |
-| **Recall@K** | $R@10$ | Tỷ lệ bao phủ các đầu sách yêu thích của người dùng | **~ 0.420 - 0.510** |
-| **NDCG@K** | $NDCG@10$ | Độ chính xác có tính đến thứ hạng ưu tiên của gợi ý | **~ 0.380 - 0.460** |
-| **Catalog Coverage**| $Cov$ | Tỷ lệ đầu sách trong kho được đưa vào danh sách gợi ý | **~ 84.3%** |
+| **Precision@K** | $P@10$ | Tỷ lệ sách được gợi ý mà người dùng thực sự quan tâm/tương tác | **24.00%** (`0.2400`) |
+| **Recall@K** | $R@10$ | Tỷ lệ bao phủ các đầu sách trong tập test của người dùng | **19.93%** (`0.1993`) |
+| **NDCG@K** | $NDCG@10$ | Độ chính xác có tính đến thứ hạng ưu tiên của gợi ý | **0.3417** (`34.17%`) |
+| **Catalog Coverage**| $Cov$ | Tỷ lệ đầu sách active được đưa vào Top-10 gợi ý | **37.25%** (`38/102`) |
 
 ---
 
