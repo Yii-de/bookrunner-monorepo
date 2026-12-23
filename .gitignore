@@ -27,3 +27,7 @@ recsys/__pycache__/
 recsys/**/__pycache__/
 recsys/.pytest_cache/
 *.pyc
+
+# Word report documents (large binary files)
+*.docx
+~$*.docx
