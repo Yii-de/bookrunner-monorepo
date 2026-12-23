@@ -1,6 +1,6 @@
 # KẾ HOẠCH PHÁT TRIỂN TIẾP THEO (PROJECT ROADMAP & TODO)
 *Hệ thống Bán sách Trực tuyến Tích hợp Gợi ý Thông minh — BookRunner*  
-*Cập nhật lần cuối: 21/10/2026*
+*Cập nhật lần cuối: 23/12/2026*
 
 ---
 
@@ -8,9 +8,9 @@
 
 | Hạng mục | Công nghệ | Trạng thái hiện tại |
 | :--- | :--- | :--- |
-| **Backend API** | Spring Boot 3.x, Java 21 | ✅ Chạy ổn định, JWT auth, CRUD sách/đơn hàng/đánh giá, tích hợp VNPay Sandbox, API gợi ý phục vụ tốt. |
-| **RecSys Microservice** | Python 3.13, FastAPI | ✅ Implicit ALS, Content-Based (TF-IDF), Item-Item Co-Purchase, Framework đánh giá (Precision, Recall, NDCG). |
-| **Frontend Web** | React 18, Vite | ✅ Giao diện mượt mà, phân quyền Admin/Customer, responsive, tự động chuyển đổi Sách bán chạy / Gợi ý cá nhân hóa. |
+| **Backend API** | Spring Boot 4.1.1, Java 17 | ✅ Chạy ổn định, JWT auth, CRUD sách/đơn hàng/đánh giá, tích hợp VNPay Sandbox, Notification System, API gợi ý phục vụ tốt. |
+| **RecSys Microservice** | Python 3.12+, FastAPI | ✅ Implicit ALS, Content-Based (TF-IDF), Item-Item Co-Purchase, Weighted Hybrid, Framework đánh giá (Precision, Recall, NDCG). |
+| **Frontend Web** | React 19, Vite 8 | ✅ Giao diện mượt mà, phân quyền Admin/Customer, responsive, tự động chuyển đổi Sách bán chạy / Gợi ý cá nhân hóa, chuông thông báo. |
 | **Dữ liệu & Hình ảnh** | MariaDB / MySQL (XAMPP) | ✅ 102 cuốn sách thật tiếng Việt qua 7 danh mục, 102 ảnh bìa cục bộ chất lượng cao (`/images/books/{id}.jpg`). |
 | **Các lỗi vừa xử lý** | Database & RecSys | ✅ Sửa triệt để lỗi ngày tháng `0000-00-00 00:00:00` gây crash JDBC 500.<br>✅ Khắc phục mục "Gợi ý dành cho bạn" bị ẩn.<br>✅ Tắt Fallback danh mục sai lệch cho "Thường được mua cùng", dọn sạch dữ liệu đơn hàng ảo cũ. |
 
@@ -75,12 +75,14 @@
     - Xây dựng bộ Integration Test `RedisCacheIntegrationTest` kết nối trực tiếp Redis live, xác thực đầy đủ các thao tác: Put, Get List DTO, Evict từng key, Clear namespace; toàn bộ 74/74 tests của Backend vượt qua 100%.
   - **File liên quan**: `book-runner/src/main/java/com/example/bookrunner/config/CacheConfig.java`, `book-runner/src/main/java/com/example/bookrunner/service/RecSysCacheService.java`, `book-runner/src/main/java/com/example/bookrunner/service/impl/RecSysCacheServiceImpl.java`, `book-runner/src/test/java/com/example/bookrunner/config/RedisCacheIntegrationTest.java`.
 
-- [ ] **6. Hệ thống Thông báo tương tác (Notification System)**
+- [x] **6. Hệ thống Thông báo tương tác (Notification System)**
   - **Mục tiêu**: Giữ chân người dùng quay lại ứng dụng.
-  - **Công việc**:
-    - Thông báo đẩy khi sách thuộc thể loại người dùng quan tâm có sách mới/giảm giá.
-    - Cập nhật trạng thái đơn hàng (Đang xử lý $\rightarrow$ Đang giao $\rightarrow$ Đã giao).
-  - **File liên quan**: `book-runner/src/main/java/com/example/bookrunner/service/NotificationService.java`.
+  - **Đã hoàn thành**:
+    - Entity `Notification`, enum `NotificationType`, `NotificationRepository`, `NotificationResponseDTO`.
+    - `NotificationService` / `NotificationServiceImpl` và `NotificationController` (`/api/v1/notifications`, `/unread-count`, `/{id}/read`, `/read-all`).
+    - Gắn tự động vào `OrderServiceImpl` (tạo đơn, hủy đơn, Admin cập nhật trạng thái đơn).
+    - Frontend: `notificationApi.js` và UI chuông thông báo + dropdown trong `Navbar.jsx`.
+  - **File liên quan**: `backend/src/main/java/com/example/bookrunner/service/NotificationService.java`, `frontend/src/components/layout/Navbar.jsx`.
 
 ---
 
@@ -93,20 +95,21 @@
     - Cập nhật trường `cover_image_url` trong bảng `books` sang URL CDN (ví dụ `https://res.cloudinary.com/...`).
     - Thêm chức năng cho Admin upload ảnh trực tiếp lên Cloud khi thêm sách mới.
 
-- [ ] **8. Đóng gói hệ thống bằng Docker Compose**
+- [x] **8. Đóng gói hệ thống bằng Docker Compose**
   - **Mục tiêu**: Triển khai toàn bộ hệ thống lên VPS/Cloud chỉ bằng 1 câu lệnh `docker compose up -d`.
-  - **Công việc**:
-    - `Dockerfile` cho `Front_End` (build tĩnh phục vụ qua Nginx).
-    - `Dockerfile` cho `book-runner` (Multi-stage build JDK 21 -> JRE 21 Alpine nhẹ).
-    - `Dockerfile` cho `TT_Goi_y` (Python 3.13 Slim + Scikit-learn + Implicit).
-    - `docker-compose.yml` định nghĩa mạng nội bộ và volume lưu trữ MySQL & Redis.
+  - **Đã hoàn thành**:
+    - `frontend/Dockerfile` (multi-stage build tĩnh phục vụ qua Nginx + `frontend/nginx.conf`).
+    - `backend/Dockerfile` (multi-stage build JDK 17 -> JRE 17 Alpine).
+    - `recsys/Dockerfile` (Python 3.12 Slim + Scikit-learn + Implicit).
+    - `docker-compose.yml` định nghĩa mạng nội bộ và volume lưu trữ MySQL 8 & Redis.
 
-- [ ] **9. Thiết lập CI/CD Pipeline (GitHub Actions)**
+- [x] **9. Thiết lập CI/CD Pipeline (GitHub Actions)**
   - **Mục tiêu**: Tự động kiểm tra chất lượng mã nguồn mỗi khi có code mới.
-  - **Công việc**:
-    - Tự động chạy Gradle test (`./gradlew test`) cho Backend.
-    - Tự động chạy `pytest` cho AI Service.
-    - Tự động lint và build kiểm tra cho Frontend React (`npm run build`).
+  - **Đã hoàn thành**:
+    - `.github/workflows/ci.yml` chạy song song 3 job:
+      - Backend: `./gradlew test --no-daemon`
+      - Frontend: `npm run lint` + `npm run build`
+      - RecSys: `python -m compileall -q app` (có thể nâng cấp thêm `pytest` sau)
 
 ---
 
@@ -114,15 +117,15 @@
 
 ```bash
 # 1. Kiểm tra Backend và chạy Unit Test RecSys
-cd book-runner
+cd backend
 ./gradlew test --tests RecommendationServiceTest
 
 # 2. Kiểm tra AI Service và các thuật toán gợi ý
-cd TT_Goi_y
+cd recsys
 ./venv/Scripts/python.exe -m uvicorn app.main:app --port 8000 --reload
 
 # 3. Kiểm tra Frontend
-cd Front_End
+cd frontend
 npm run dev
 ```
-*(Chi tiết các kịch bản kiểm thử User Acceptance Testing xem tại file `HUONG_DAN_UAT_RECSYS.md`)*
+*(Chi tiết thuật toán gợi ý xem tại `docs/CHI_TIET_THUAT_TOAN_RECSYS.md`)*
