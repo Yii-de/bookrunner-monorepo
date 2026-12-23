@@ -1,0 +1,29 @@
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+
+# Secrets / Env
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Backend (Spring Boot / Gradle)
+backend/.gradle/
+backend/build/
+backend/bin/
+
+# Frontend (React / Vite)
+frontend/node_modules/
+frontend/dist/
+
+# RecSys (Python / FastAPI)
+recsys/venv/
+recsys/.venv/
+recsys/__pycache__/
+recsys/**/__pycache__/
+recsys/.pytest_cache/
+*.pyc
