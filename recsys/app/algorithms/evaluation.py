@@ -18,6 +18,7 @@ from app.models.interaction import UserBookInteraction
 from app.models.recommendation import UserRecommendation
 from app.config import get_settings
 from app.algorithms.hybrid import compute_hybrid_recommendations_in_memory
+from app.algorithms.als_recommender import _load_all_interactions
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -160,6 +161,12 @@ def _score_recommendations(
     }
 
 
+def _to_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def evaluate_recommendations_strict_in_memory(
     active_books: list,
     categories: dict[int, str],
@@ -175,18 +182,29 @@ def evaluate_recommendations_strict_in_memory(
       - Chấm Precision@K, Recall@K, NDCG@K trên tập test (20% tương tác gần nhất).
     """
     user_interactions = defaultdict(list)
-    for row in sorted(interactions, key=lambda r: (r.user_id, r.created_at)):
+    for row in sorted(interactions, key=lambda r: (r.user_id, _to_utc(r.created_at))):
         user_interactions[row.user_id].append(row)
 
     train_interactions = []
+    train_seen_by_user: dict[int, set[int]] = defaultdict(set)
     test_by_user: dict[int, set[int]] = {}
     test_weights_by_user: dict[int, dict[int, float]] = {}
+    new_test_by_user: dict[int, set[int]] = {}
+    new_test_weights_by_user: dict[int, dict[int, float]] = {}
+    overlap_books = 0
+    total_test_books = 0
+
     for user_id, user_history in user_interactions.items():
         if len(user_history) < 3:
             train_interactions.extend(user_history)
+            for item in user_history:
+                train_seen_by_user[user_id].add(item.book_id)
             continue
         train_hist, test_hist = split_user_interactions_temporal(user_history, train_ratio=train_ratio)
         train_interactions.extend(train_hist)
+        seen_in_train = {item.book_id for item in train_hist}
+        train_seen_by_user[user_id].update(seen_in_train)
+
         test_ids = {item.book_id for item in test_hist}
         if test_ids:
             test_by_user[user_id] = test_ids
@@ -195,6 +213,15 @@ def evaluate_recommendations_strict_in_memory(
                 w = float(getattr(item, "weight", 1.0))
                 w_map[item.book_id] = max(w_map.get(item.book_id, 0.0), w)
             test_weights_by_user[user_id] = w_map
+
+            overlap_books += len(test_ids & seen_in_train)
+            total_test_books += len(test_ids)
+            new_ids = test_ids - seen_in_train
+            if new_ids:
+                new_test_by_user[user_id] = new_ids
+                new_test_weights_by_user[user_id] = {bid: w_map[bid] for bid in new_ids}
+
+    train_test_overlap_pct = round((overlap_books / total_test_books) * 100.0, 2) if total_test_books else 0.0
 
     if not test_by_user:
         return {
@@ -205,17 +232,20 @@ def evaluate_recommendations_strict_in_memory(
             "message": "Không có user nào đủ >= 3 tương tác để tách train/test.",
             "metrics": _score_recommendations({}, {}, len(active_books), set(), top_k),
             "comparison": {},
+            "discovery": {},
+            "train_test_overlap_pct": 0.0,
         }
 
-    raw_recs = compute_hybrid_recommendations_in_memory(
+    # Lấy đủ ứng viên để có thể lọc bỏ sách đã xem cho chỉ số New-Item Discovery
+    raw_recs_pool = compute_hybrid_recommendations_in_memory(
         active_books=active_books,
         categories=categories,
         interactions=train_interactions,
         target_user_ids=set(test_by_user.keys()),
-        top_k=top_k,
+        top_k=len(active_books),
     )
-    recs_by_user = {uid: [bid for bid, _score in items] for uid, items in raw_recs.items()}
-    distinct_rec_books = {bid for bids in recs_by_user.values() for bid in bids[:top_k]}
+    recs_by_user = {uid: [bid for bid, _score in items[:top_k]] for uid, items in raw_recs_pool.items()}
+    distinct_rec_books = {bid for bids in recs_by_user.values() for bid in bids}
 
     metrics = _score_recommendations(
         recs_by_user=recs_by_user,
@@ -227,13 +257,14 @@ def evaluate_recommendations_strict_in_memory(
     )
 
     active_book_ids = {b.id for b in active_books}
-    trending_recs = _compute_trending_baseline_recs(
+    trending_recs_pool = _compute_trending_baseline_recs(
         train_interactions=train_interactions,
         active_book_ids=active_book_ids,
         target_user_ids=set(test_by_user.keys()),
-        top_k=top_k,
+        top_k=len(active_books),
     )
-    distinct_trending_books = {bid for bids in trending_recs.values() for bid in bids[:top_k]}
+    trending_recs = {uid: bids[:top_k] for uid, bids in trending_recs_pool.items()}
+    distinct_trending_books = {bid for bids in trending_recs.values() for bid in bids}
     trending_metrics = _score_recommendations(
         recs_by_user=trending_recs,
         test_by_user=test_by_user,
@@ -241,6 +272,32 @@ def evaluate_recommendations_strict_in_memory(
         distinct_rec_books=distinct_trending_books,
         top_k=top_k,
         test_weights_by_user=test_weights_by_user,
+    )
+
+    # New-Item Discovery: loại TOÀN BỘ sách user đã từng tương tác ở train (VIEW/CART/BUY/RATING)
+    discovery_hybrid_recs = {
+        uid: [bid for bid, _s in items if bid not in train_seen_by_user[uid]][:top_k]
+        for uid, items in raw_recs_pool.items()
+    }
+    discovery_trending_recs = {
+        uid: [bid for bid in bids if bid not in train_seen_by_user[uid]][:top_k]
+        for uid, bids in trending_recs_pool.items()
+    }
+    discovery_hybrid_metrics = _score_recommendations(
+        recs_by_user=discovery_hybrid_recs,
+        test_by_user=new_test_by_user,
+        total_active_books=len(active_books),
+        distinct_rec_books={bid for bids in discovery_hybrid_recs.values() for bid in bids},
+        top_k=top_k,
+        test_weights_by_user=new_test_weights_by_user,
+    )
+    discovery_trending_metrics = _score_recommendations(
+        recs_by_user=discovery_trending_recs,
+        test_by_user=new_test_by_user,
+        total_active_books=len(active_books),
+        distinct_rec_books={bid for bids in discovery_trending_recs.values() for bid in bids},
+        top_k=top_k,
+        test_weights_by_user=new_test_weights_by_user,
     )
 
     avg_precision = metrics[f"precision_at_{top_k}"]
@@ -254,6 +311,7 @@ def evaluate_recommendations_strict_in_memory(
         "mode": "strict_offline_holdout",
         "data_leakage": False,
         "train_ratio": train_ratio,
+        "train_test_overlap_pct": train_test_overlap_pct,
         "evaluated_at": datetime.now(timezone.utc).isoformat(),
         "note": (
             f"Strict offline validation: Hybrid model re-trained in RAM on {int(train_ratio * 100)}% "
@@ -265,12 +323,17 @@ def evaluate_recommendations_strict_in_memory(
             "hybrid": metrics,
             "trending_baseline": trending_metrics,
         },
+        "discovery": {
+            "hybrid": discovery_hybrid_metrics,
+            "trending_baseline": discovery_trending_metrics,
+        },
         "summary": (
             f"[Strict] Precision@{top_k} = {avg_precision*100:.2f}%, "
             f"Recall@{top_k} = {avg_recall*100:.2f}%, "
             f"HitRate@{top_k} = {avg_hit_rate*100:.2f}%, "
             f"NDCG@{top_k} = {avg_ndcg:.4f}, "
-            f"Độ phủ danh mục: {coverage_pct}% ({len(distinct_rec_books)}/{len(active_books)} sách)."
+            f"Độ phủ: {coverage_pct}% ({len(distinct_rec_books)}/{len(active_books)} sách). "
+            f"Sách lặp train→test: {train_test_overlap_pct}%."
         ),
     }
 
@@ -312,6 +375,7 @@ def evaluate_recommendations(
     )
 
     if strict:
+        interactions, _real_user_ids = _load_all_interactions(db)
         active_books = db.query(Book).filter(Book.active == True).all()
         category_ids = {b.category_id for b in active_books if b.category_id is not None}
         categories = (

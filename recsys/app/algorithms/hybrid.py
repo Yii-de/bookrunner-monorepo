@@ -38,7 +38,7 @@ from app.models.recommendation import UserRecommendation
 from app.models.user import User
 from app.config import get_settings
 from app.algorithms.content_based import _build_book_document, VIETNAMESE_STOP_WORDS
-from app.algorithms.als_recommender import _compute_time_decay_weight
+from app.algorithms.als_recommender import _compute_time_decay_weight, _load_all_interactions
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -226,14 +226,12 @@ def run_hybrid_recommendation_training(db: Session, alpha: float = None) -> dict
     category_ids = {b.category_id for b in active_books if b.category_id is not None}
     categories = {c.id: c.name for c in db.query(Category).filter(Category.id.in_(category_ids)).all()} if category_ids else {}
 
-    interactions = db.query(UserBookInteraction).all()
+    interactions, real_user_ids = _load_all_interactions(db)
     if not interactions:
-        msg = "Chưa có tương tác nào trong user_book_interactions."
+        msg = "Chưa có tương tác nào trong user_book_interactions hoặc file dataset mẫu."
         logger.warning(f"⚠️ [Hybrid] {msg}")
         return {"status": "skipped", "reason": msg}
 
-    real_user_rows = db.execute(text("SELECT id FROM users")).fetchall()
-    real_user_ids = {r[0] for r in real_user_rows}
     top_k = settings.HYBRID_TOP_K
 
     recs_by_user = compute_hybrid_recommendations_in_memory(

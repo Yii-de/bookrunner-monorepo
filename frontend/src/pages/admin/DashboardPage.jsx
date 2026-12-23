@@ -480,6 +480,42 @@ export default function DashboardPage() {
                   </div>
                 )}
 
+                {evaluationResult.discovery?.hybrid && (
+                  <div style={{ marginBottom: '0.75rem', overflowX: 'auto' }}>
+                    <div style={{ fontSize: '0.76rem', color: '#475569', fontWeight: 600, marginBottom: '0.35rem' }}>
+                      Khám phá sách mới (New-Item Discovery — loại bỏ toàn bộ sách đã xem ở train
+                      {evaluationResult.train_test_overlap_pct !== undefined ? `, sách lặp: ${evaluationResult.train_test_overlap_pct}%` : ''})
+                    </div>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', background: '#fff', border: '1px solid #e2e8f0', borderRadius: '6px' }}>
+                      <thead>
+                        <tr style={{ background: '#f8fafc', color: '#475569' }}>
+                          <th style={{ textAlign: 'left', padding: '0.4rem 0.6rem' }}>Mô hình (sách mới 100%)</th>
+                          <th style={{ textAlign: 'right', padding: '0.4rem 0.6rem' }}>P@10</th>
+                          <th style={{ textAlign: 'right', padding: '0.4rem 0.6rem' }}>R@10</th>
+                          <th style={{ textAlign: 'right', padding: '0.4rem 0.6rem' }}>HitRate@10</th>
+                          <th style={{ textAlign: 'right', padding: '0.4rem 0.6rem' }}>NDCG@10</th>
+                          <th style={{ textAlign: 'right', padding: '0.4rem 0.6rem' }}>Coverage</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {[
+                          { label: 'Hybrid (ALS + CBF)', m: evaluationResult.discovery.hybrid },
+                          { label: 'Trending (Baseline)', m: evaluationResult.discovery.trending_baseline },
+                        ].map((row) => (
+                          <tr key={row.label} style={{ borderTop: '1px solid #e2e8f0' }}>
+                            <td style={{ padding: '0.4rem 0.6rem', fontWeight: row.label.startsWith('Hybrid') ? 600 : 400 }}>{row.label}</td>
+                            <td style={{ textAlign: 'right', padding: '0.4rem 0.6rem' }}>{((row.m['precision_at_10'] || 0) * 100).toFixed(1)}%</td>
+                            <td style={{ textAlign: 'right', padding: '0.4rem 0.6rem' }}>{((row.m['recall_at_10'] || 0) * 100).toFixed(1)}%</td>
+                            <td style={{ textAlign: 'right', padding: '0.4rem 0.6rem' }}>{((row.m['hit_rate_at_10'] || 0) * 100).toFixed(1)}%</td>
+                            <td style={{ textAlign: 'right', padding: '0.4rem 0.6rem' }}>{(row.m['ndcg_at_10'] || 0).toFixed(3)}</td>
+                            <td style={{ textAlign: 'right', padding: '0.4rem 0.6rem' }}>{row.m['catalog_coverage_pct'] || 0}%</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
                 {evaluationResult.summary && (
                   <p style={{ margin: 0, fontSize: '0.85rem', color: '#475569', fontStyle: 'italic', background: '#f1f5f9', padding: '0.5rem 0.75rem', borderRadius: '4px' }}>
                     💡 {evaluationResult.summary}
