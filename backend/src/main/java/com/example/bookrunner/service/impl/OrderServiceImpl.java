@@ -5,6 +5,7 @@ import com.example.bookrunner.dto.request.OrderItemRequest;
 import com.example.bookrunner.dto.response.OrderItemResponseDTO;
 import com.example.bookrunner.dto.response.OrderResponseDTO;
 import com.example.bookrunner.enums.InteractionType;
+import com.example.bookrunner.enums.NotificationType;
 import com.example.bookrunner.enums.OrderStatus;
 import com.example.bookrunner.enums.PaymentMethod;
 import com.example.bookrunner.enums.PaymentStatus;
@@ -12,6 +13,7 @@ import com.example.bookrunner.exception.BadRequestException;
 import com.example.bookrunner.exception.ItemNotFoundException;
 import com.example.bookrunner.model.*;
 import com.example.bookrunner.repository.*;
+import com.example.bookrunner.service.NotificationService;
 import com.example.bookrunner.service.OrderService;
 import com.example.bookrunner.service.RecSysCacheService;
 import lombok.RequiredArgsConstructor;
@@ -39,6 +41,7 @@ public class OrderServiceImpl implements OrderService {
     private final CartRepository cartRepository;
     private final UserBookInteractionRepository interactionRepository;
     private final RecSysCacheService recSysCacheService;
+    private final NotificationService notificationService;
 
     private static final Map<OrderStatus, Set<OrderStatus>> TRANSITIONS = Map.of(
             OrderStatus.PENDING, Set.of(OrderStatus.CONFIRMED, OrderStatus.CANCELLED),
@@ -174,6 +177,8 @@ public class OrderServiceImpl implements OrderService {
         }
 
         recSysCacheService.evictTrending();
+        notifyOrderStatus(userId, "Đặt hàng thành công",
+                "Đơn hàng " + savedOrder.getOrderCode() + " đã được tạo và đang chờ xử lý.");
 
         log.info("Tạo đơn hàng thành công: orderCode={}, user={}, finalAmount={}",
                 savedOrder.getOrderCode(), user.getUsername(), savedOrder.getFinalAmount());
@@ -233,6 +238,8 @@ public class OrderServiceImpl implements OrderService {
         Order updatedOrder = orderRepository.save(order);
 
         recSysCacheService.evictTrending();
+        notifyOrderStatus(userId, "Đơn hàng đã hủy",
+                "Đơn hàng " + order.getOrderCode() + " đã được hủy.");
 
         log.info("Hủy đơn hàng thành công: orderCode={}, user={}", order.getOrderCode(), userId);
         return mapToDTO(updatedOrder);
@@ -288,9 +295,19 @@ public class OrderServiceImpl implements OrderService {
 
         order.setStatus(newStatus);
         Order savedOrder = orderRepository.save(order);
+        notifyOrderStatus(order.getUser().getId(), "Cập nhật trạng thái đơn hàng",
+                "Đơn hàng " + order.getOrderCode() + " đã chuyển sang trạng thái: " + newStatus + ".");
 
         log.info("Admin cập nhật trạng thái đơn {}: {} -> {}", order.getOrderCode(), oldStatus, newStatus);
         return mapToDTO(savedOrder);
+    }
+
+    private void notifyOrderStatus(Long userId, String title, String message) {
+        try {
+            notificationService.createNotification(userId, title, message, NotificationType.ORDER_STATUS);
+        } catch (Exception e) {
+            log.warn("Không thể tạo thông báo cho user {}: {}", userId, e.getMessage());
+        }
     }
 
     private void reverseStockAndSoldCount(Order order) {

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
-  BookOpen, Search, ShoppingCart, LogOut,
+  BookOpen, Search, ShoppingCart, LogOut, Bell,
   ChevronDown, Menu, X, Settings, Package, LayoutDashboard,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
+import { notificationApi } from '../../api/notificationApi';
 import './Navbar.css';
 
 export function Navbar() {
@@ -15,18 +16,71 @@ export function Navbar() {
   const [search, setSearch] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const userMenuRef = useRef(null);
+  const notifRef = useRef(null);
 
-  // Close user menu on outside click
+  // Close menus on outside click
   useEffect(() => {
     const handler = (e) => {
       if (userMenuRef.current && !userMenuRef.current.contains(e.target)) {
         setUserMenuOpen(false);
       }
+      if (notifRef.current && !notifRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+
+  // Load unread count when logged in
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setUnreadCount(0);
+      setNotifications([]);
+      return;
+    }
+    notificationApi.getUnreadCount()
+      .then((count) => setUnreadCount(count))
+      .catch(() => {});
+  }, [isAuthenticated]);
+
+  const toggleNotifications = async () => {
+    const next = !notifOpen;
+    setNotifOpen(next);
+    if (next) {
+      try {
+        const page = await notificationApi.getNotifications(0, 10);
+        setNotifications(page?.content || []);
+      } catch {
+        setNotifications([]);
+      }
+    }
+  };
+
+  const handleMarkAsRead = async (item) => {
+    if (item.read) return;
+    try {
+      await notificationApi.markAsRead(item.id);
+      setNotifications((prev) => prev.map((n) => (n.id === item.id ? { ...n, read: true } : n)));
+      setUnreadCount((c) => Math.max(0, c - 1));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      await notificationApi.markAllAsRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      setUnreadCount(0);
+    } catch {
+      // ignore
+    }
+  };
 
   // Close mobile menu on route change
   useEffect(() => {
@@ -93,6 +147,51 @@ export function Navbar() {
               <span className="cart-badge">{totalItems > 99 ? '99+' : totalItems}</span>
             )}
           </Link>
+
+          {/* Notifications */}
+          {isAuthenticated && (
+            <div className="notif-menu" ref={notifRef}>
+              <button
+                className="nav-icon-btn"
+                onClick={toggleNotifications}
+                aria-label="Thông báo"
+              >
+                <Bell size={20} />
+                {unreadCount > 0 && (
+                  <span className="cart-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <div className="notif-dropdown animate-fadeInDown">
+                  <div className="notif-header">
+                    <span>Thông báo</span>
+                    {unreadCount > 0 && (
+                      <button className="notif-mark-all" onClick={handleMarkAllRead}>
+                        Đọc tất cả
+                      </button>
+                    )}
+                  </div>
+                  <div className="notif-list">
+                    {notifications.length === 0 ? (
+                      <div className="notif-empty">Chưa có thông báo nào</div>
+                    ) : (
+                      notifications.map((n) => (
+                        <button
+                          key={n.id}
+                          className={`notif-item ${n.read ? '' : 'unread'}`}
+                          onClick={() => handleMarkAsRead(n)}
+                        >
+                          <div className="notif-title">{n.title}</div>
+                          <div className="notif-msg">{n.message}</div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {isAuthenticated ? (
             <div className="user-menu" ref={userMenuRef}>
