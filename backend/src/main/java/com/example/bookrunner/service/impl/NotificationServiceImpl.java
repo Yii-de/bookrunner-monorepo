@@ -2,7 +2,7 @@ package com.example.bookrunner.service.impl;
 
 import com.example.bookrunner.dto.response.NotificationResponseDTO;
 import com.example.bookrunner.enums.NotificationType;
-import com.example.bookrunner.exception.ResourceNotFoundException;
+import com.example.bookrunner.exception.ItemNotFoundException;
 import com.example.bookrunner.model.Notification;
 import com.example.bookrunner.model.User;
 import com.example.bookrunner.repository.NotificationRepository;
@@ -25,7 +25,7 @@ public class NotificationServiceImpl implements NotificationService {
     @Transactional
     public NotificationResponseDTO createNotification(Long userId, String title, String message, NotificationType type) {
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với id: " + userId));
+                .orElseThrow(() -> new ItemNotFoundException("Không tìm thấy người dùng với id: " + userId));
 
         Notification notification = Notification.builder()
                 .user(user)
@@ -55,7 +55,7 @@ public class NotificationServiceImpl implements NotificationService {
     @Transactional
     public void markAsRead(Long userId, Long notificationId) {
         Notification notification = notificationRepository.findByIdAndUserId(notificationId, userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thông báo với id: " + notificationId));
+                .orElseThrow(() -> new ItemNotFoundException("Không tìm thấy thông báo với id: " + notificationId));
 
         if (!notification.isRead()) {
             notification.setRead(true);
