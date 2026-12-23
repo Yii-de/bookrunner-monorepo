@@ -36,16 +36,29 @@ export function Navbar() {
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
-  // Load unread count when logged in
+  // Load and poll unread count every 30s when logged in
   useEffect(() => {
     if (!isAuthenticated) {
       setUnreadCount(0);
       setNotifications([]);
       return;
     }
-    notificationApi.getUnreadCount()
-      .then((count) => setUnreadCount(count))
-      .catch(() => {});
+
+    const fetchUnread = () => {
+      if (document.hidden) return;
+      notificationApi.getUnreadCount()
+        .then((count) => setUnreadCount(count))
+        .catch(() => {});
+    };
+
+    fetchUnread();
+    const timer = setInterval(fetchUnread, 30000);
+    document.addEventListener('visibilitychange', fetchUnread);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', fetchUnread);
+    };
   }, [isAuthenticated]);
 
   const toggleNotifications = async () => {
