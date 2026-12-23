@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @Slf4j
@@ -97,14 +98,16 @@ public class InteractionServiceImpl implements InteractionService {
         long ttl = (request.getInteractionType() == InteractionType.VIEW) ? VIEW_DEBOUNCE_TTL_MS : ADD_TO_CART_DEBOUNCE_TTL_MS;
         String cacheKey = userId + ":" + request.getBookId() + ":" + request.getInteractionType().name();
 
-        boolean shouldProceed = debounceCache.compute(cacheKey, (key, lastRecordedTime) -> {
+        AtomicBoolean shouldProceed = new AtomicBoolean(false);
+        debounceCache.compute(cacheKey, (key, lastRecordedTime) -> {
             if (lastRecordedTime != null && (now - lastRecordedTime) < ttl) {
                 return lastRecordedTime; // Vẫn trong cửa sổ debounce -> Giữ nguyên, không cập nhật
             }
+            shouldProceed.set(true);
             return now; // Hết hạn hoặc lần đầu tương tác -> Cập nhật timestamp mới
-        }) == now;
+        });
 
-        if (!shouldProceed) {
+        if (!shouldProceed.get()) {
             log.debug("Debounce (Atomic): Bỏ qua interaction {} cho user {} và book {} (còn trong cửa sổ {}s)",
                     request.getInteractionType(), userId, request.getBookId(), ttl / 1000);
             return;
