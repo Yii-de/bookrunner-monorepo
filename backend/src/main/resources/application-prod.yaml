@@ -1,0 +1,15 @@
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+
+app:
+  jwt:
+    # Bắt buộc truyền biến môi trường JWT_SECRET ở môi trường production
+    secret: ${JWT_SECRET}
+  recsys:
+    auto-training-enabled: ${RECSYS_AUTO_TRAINING_ENABLED:true}

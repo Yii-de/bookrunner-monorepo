@@ -41,6 +41,17 @@ def compute_ndcg_at_k(actual_items: set, recommended_items: list, k: int) -> flo
     return dcg / idcg if idcg > 0 else 0.0
 
 
+def split_user_interactions_temporal(user_history: list, train_ratio: float = 0.8) -> tuple[list, list]:
+    """
+    Tách lịch sử tương tác theo thời gian (chronological hold-out split) để tránh data leakage.
+    Trả về (train_history, test_history).
+    """
+    if len(user_history) < 2:
+        return user_history, []
+    split_idx = max(1, min(len(user_history) - 1, int(len(user_history) * train_ratio)))
+    return user_history[:split_idx], user_history[split_idx:]
+
+
 def evaluate_recommendations(db: Session, top_k: int = 10) -> dict:
     """
     Đánh giá mô hình Collaborative Filtering dựa trên ground truth từ bảng user_book_interactions
@@ -121,9 +132,8 @@ def evaluate_recommendations(db: Session, top_k: int = 10) -> dict:
         if len(user_history) < 3:
             continue  # Bỏ qua user có quá ít dữ liệu kiểm thử
 
-        # Lấy 25% tương tác gần nhất làm Test Set (hoặc tương tác mua/giỏ hàng)
-        split_idx = max(1, int(len(user_history) * 0.75))
-        test_history = user_history[split_idx:]
+        # Lấy 20% tương tác gần nhất làm Test Set (temporal hold-out)
+        _train_history, test_history = split_user_interactions_temporal(user_history, train_ratio=0.8)
 
         # Ground truth: các sách trong test set mà user đã tương tác tích cực
         # (hoặc bất kỳ sách nào trong test set)
@@ -150,6 +160,7 @@ def evaluate_recommendations(db: Session, top_k: int = 10) -> dict:
     result = {
         "status": "success",
         "evaluated_at": datetime.now(timezone.utc).isoformat(),
+        "note": "Evaluated against stored user_recommendations. Re-train on train split only for strict offline validation.",
         "metrics": {
             f"precision_at_{top_k}": avg_precision,
             f"recall_at_{top_k}": avg_recall,
